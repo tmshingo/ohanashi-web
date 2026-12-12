@@ -1,0 +1,236 @@
+/* 見えにくさに配慮した高コントラスト配色（黒地に白・黄）。字とボタンは大きく（web/style.css と同じ色） */
+:root {
+  --bg: #000;
+  --fg: #fff;
+  --accent: #ffe600;
+  --blue: #1f3fd1;
+  --green: #0a7a1f;
+  --purple: #7a1fb8;
+  --orange: #c25a00;
+  --teal: #00706e;
+  --gray: #444;
+  --tile: #1c1c1c;
+  --ok: #2fd24a;
+  --gap: 2.2vmin;
+  --radius: 3vmin;
+  --border: max(3px, 0.7vmin);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", system-ui, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+button {
+  font: inherit;
+  font-weight: bold;
+  color: var(--fg);
+  background: var(--blue);
+  border: var(--border) solid var(--fg);
+  border-radius: var(--radius);
+  padding: 0;
+  cursor: pointer;
+  min-width: 0;
+  min-height: 0;
+  line-height: 1.2;
+  transition: transform 0.08s;
+}
+button:active { transform: scale(0.96); }
+
+/* 上の帯: 題と「おわる」 */
+.top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  padding: var(--gap) var(--gap) 0;
+}
+.qhead {
+  flex: 1;
+  min-width: 0;
+  color: #bbb;
+  font-weight: bold;
+  font-size: clamp(20px, 5vmin, 44px);
+}
+.qhead.big { color: var(--accent); font-size: clamp(28px, 7.4vmin, 64px); }
+.back {
+  background: var(--gray);
+  font-size: clamp(22px, 5.4vmin, 48px);
+  padding: 1.6vmin 3.4vmin;
+  flex: 0 0 auto;
+}
+
+/* 顔と字幕 */
+.face { width: min(88vw, 80vmin); height: auto; display: block; }
+.facebox {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+.facebox .face { max-height: 100%; }
+.cap {
+  flex: 0 0 auto;
+  min-height: 2.6em;
+  max-height: 55vh;
+  overflow-y: auto;
+  padding: 3vmin 4vmin;
+  margin: 0 var(--gap) var(--gap);
+  background: var(--tile);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius);
+  color: var(--fg);
+  font-weight: bold;
+  font-size: clamp(28px, 8vmin, 72px);
+  line-height: 1.4;
+}
+
+/* ホーム */
+.home-top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 3vmin;
+  height: max(64px, 13vmin);
+  padding: var(--gap) var(--gap) var(--gap) calc(var(--gap) * 2 + max(48px, 10vmin));
+  position: relative;
+  font-weight: bold;
+  font-size: clamp(26px, 7.4vmin, 64px);
+  white-space: nowrap;
+}
+#clock { margin-left: auto; }
+.gear {
+  position: absolute;
+  left: var(--gap);
+  top: var(--gap);
+  width: max(48px, 10vmin);
+  height: max(48px, 10vmin);
+  touch-action: none;
+}
+.home-btns {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: var(--gap);
+  padding: var(--gap);
+  height: min(40vh, 60vmin);
+}
+@media (orientation: landscape) {
+  .home-btns { grid-template-rows: none; grid-template-columns: 1fr 1fr; height: min(34vh, 30vmin); }
+}
+.home-btns button { font-size: clamp(36px, 11vmin, 110px); }
+
+/* おはなし */
+.talk-btns {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: var(--gap);
+  padding: var(--gap);
+  height: min(28vh, 34vmin);
+}
+.talk-btns button { font-size: clamp(32px, 10vmin, 100px); }
+.talk-btns button + button { font-size: clamp(24px, 7vmin, 70px); }
+.level { flex: 0 0 auto; height: 2.4vmin; margin: 0 4vmin var(--gap); background: var(--gray); border-radius: 1.2vmin; overflow: hidden; }
+.level i { display: block; height: 100%; width: 0; background: var(--ok); }
+.donebtn { flex: 0 0 auto; height: min(18vh, 24vmin); margin: var(--gap); background: var(--green); font-size: clamp(30px, 9vmin, 90px); }
+
+/* 脳トレ */
+.menu {
+  flex: 1;
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: var(--gap);
+  padding: var(--gap);
+  min-height: 0;
+}
+@media (orientation: landscape) {
+  .menu { grid-template-columns: 1fr 1fr; }
+}
+.menu button { font-size: clamp(30px, 9vmin, 90px); }
+
+/* 問題。さわると、もう一度読む */
+.qtext {
+  flex: 0 0 auto;
+  min-height: 22vh;
+  margin: var(--gap);
+  padding: 2vmin 4vmin;
+  background: var(--tile);
+  border: none;
+  color: var(--accent);
+  font-size: clamp(32px, 9vmin, 90px);
+  line-height: 1.35;
+}
+.opts {
+  flex: 1;
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: var(--gap);
+  padding: 0 var(--gap) var(--gap);
+  min-height: 0;
+}
+.choice { font-size: clamp(30px, 9vmin, 90px); overflow: hidden; }
+.choice.hint { border-color: var(--accent); border-width: calc(var(--border) * 2.6); background: #0d5c1b; animation: pulse 0.9s infinite alternate; }
+.choice.wrong { opacity: 0.3; }
+@keyframes pulse { from { transform: scale(1); } to { transform: scale(1.03); } }
+
+/* おぼえて 思い出す */
+.words {
+  flex: 1;
+  margin: var(--gap);
+  background: none;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4vmin;
+  color: var(--accent);
+  font-size: clamp(44px, 14vmin, 140px);
+}
+
+/* 設定 */
+.settings { flex: 1; overflow-y: auto; padding: var(--gap) 4vmin; font-size: clamp(17px, 3.6vmin, 30px); -webkit-user-select: text; user-select: text; }
+.settings label { display: block; margin: 2.4vmin 0 1vmin; color: var(--accent); font-weight: bold; }
+.settings input[type=password], .settings select {
+  width: 100%;
+  font: inherit;
+  padding: 1.6vmin 2vmin;
+  border-radius: 1.6vmin;
+  border: 2px solid #888;
+  background: #111;
+  color: #fff;
+}
+.settings input[type=range] { width: 100%; }
+.settings .note { color: #bbb; font-size: 0.85em; margin: 0.6vmin 0 0; line-height: 1.5; }
+.settings .row { display: flex; gap: 2vmin; margin-top: 3vmin; }
+.settings .row button { flex: 1; padding: 2vmin; font-size: 1.1em; }
+.seg { display: flex; gap: 2vmin; }
+.seg button { flex: 1; padding: 1.6vmin; background: var(--tile); }
+.seg button.on { background: var(--blue); border-color: var(--accent); }
+
+/* はじめる */
+.start { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vmin; padding: 4vmin; }
+.start button { width: min(80vw, 70vmin); height: min(24vh, 28vmin); background: var(--green); font-size: clamp(32px, 9vmin, 90px); }
+.start .note { color: #bbb; font-size: clamp(16px, 3.6vmin, 28px); text-align: center; line-height: 1.6; }
