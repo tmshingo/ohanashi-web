@@ -982,6 +982,19 @@ async function keyWorks(key) {
   }
 }
 
+// キーを使わずに、OpenAI まで届くか確かめる（中身は読めないが、届けば成功になる）
+async function openaiReachable() {
+  try {
+    await fetch('https://api.openai.com/v1/models', { mode: 'no-cors', cache: 'no-store' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// キーを見比べられるように、長さと はじめ・おわりだけ出す（ぜんぶは出さない）
+const keyHint = (k) => `${k.length}文字（${k.slice(0, 8)}…${k.slice(-4)}）`;
+
 async function runSettings() {
   const draft = { ...cfg };
   let warn = '';
@@ -1032,7 +1045,10 @@ async function runSettings() {
           continue;
         }
         if (!(await keyWorks(draft.apiKey))) {
-          warn = 'このキーでは OpenAI を使えませんでした。キーの まちがい（一部が欠けている など）、使えなくなったキー、OpenAI の残高不足、インターネットに つながっていない、のどれかです。';
+          warn = (await openaiReachable())
+            ? 'このキーでは OpenAI を使えませんでした。OpenAI までは届いているので、キーの まちがい（一部が欠けている など）、使えなくなったキー、OpenAI の残高不足のどれかです。'
+            : 'OpenAI に届きませんでした。インターネットに つながっていないか、Wi-Fi のフィルター・コンテンツブロッカー・iCloud プライベートリレーなどで止められています。';
+          warn += `\n入れたキー: ${keyHint(draft.apiKey)}`;
           continue;
         }
       }
