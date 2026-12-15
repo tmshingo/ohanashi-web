@@ -1,8 +1,8 @@
-// おはなし（Web 版）: お年寄り向け「おはなし」アプリの「おはなし」と「脳トレ」を、iPhone / iPad の Safari で動かす。
+// おはなし（Web 版）: お年寄り向け「おはなし」アプリの「おはなし」「ニュース」「脳トレ」を、iPhone / iPad の Safari で動かす。
 // 言葉や問題は本体（src/elder/）と同じ。顔は知育アプリの Web 版（web/app.js）と同じ形。
 // OpenAI の APIキーは、職員さんが設定画面で入れて、この端末の中（localStorage）だけに保存する。ページには入れない。
 // キーが無いときは、脳トレだけ使える（声は端末の読み上げ）。
-// ニュースは入れていない（NHK の RSS をブラウザから読めないため。本体だけで使う）
+// ニュースの RSS は、NHK からブラウザで直接読めないので、Cloudflare の中継（nhk-proxy/）を通して読む
 'use strict';
 
 const $app = document.getElementById('app');
@@ -14,6 +14,7 @@ const CHAT_MODEL = 'gpt-6-luna';
 const STT_MODEL = 'gpt-transcribe';
 const TTS_MODEL = 'gpt-4o-mini-tts';
 const TTS_VOICE = 'coral';
+const NEWS_PROXY = 'https://ohanashi-nhk.nhk-proxy.workers.dev'; // nhk-proxy/ を公開した先
 const TTS_INSTRUCTIONS =
   'ご年配の方に話しかけるように、落ち着いた温かい声で、ゆっくり、はっきり、ていねいに話してください。' +
   '語尾まではっきり発音してください。';
@@ -41,7 +42,7 @@ const hasKey = () => cfg.apiKey.length > 0;
 // ---------------------------------------------------------------------------
 // ことば（本体と同じ）
 
-const HOW_TO = 'こんにちは。お話しは 青、脳トレは 緑の ボタンを 押してくださいね。';
+const HOW_TO = 'こんにちは。お話しは 青、ニュースは だいだい色、脳トレは 緑の ボタンを 押してくださいね。';
 const VOICE_TEST = 'この くらいの 大きさで、聞こえますか？';
 
 // おはなし
@@ -59,6 +60,14 @@ const NO_MIC = 'マイクが 使えません。職員さんに 知らせてく�
 const BYE = 'お話しできて、うれしかったです。また お話ししましょうね。';
 const FILLERS = ['ええ、ええ', 'そうですか', 'なるほど'];
 const LISTENING = 'どうぞ、お話しください';
+const START_NEWS = 'ニュースのこと、お話ししましょう。緑のボタンを押してから、どうぞ。';
+
+// ニュース
+const LOADING = 'きょうの ニュースを 調べますね。少し お待ちください。';
+const INTRO = 'きょうの ニュースを お伝えします。';
+const NO_NEWS = 'きょうは、お伝えできる ニュースが 見つかりませんでした。';
+const NEWS_FAILED = 'ニュースを 読みこめませんでした。少したってから、また お願いします。';
+const ENDING = 'きょうの ニュースは 以上です。気になった ニュースについて、お話し しましょうか？';
 
 // 脳トレ
 const WHICH = 'どれで あそびますか？';
@@ -75,7 +84,7 @@ const MEMORY_INTRO = 'おぼえて 思い出す あそび です。';
 const score = (ok, n) => `${n}問中 ${ok}問 正解でした。おつかれさまでした。`;
 
 // 先に作っておく声（AI の声を使うとき）
-const PHRASES = [HOW_TO, ...START, NOT_HEARD, SORRY, BYE, ...FILLERS, WHICH, TRY_AGAIN, ANSWER_IS, ...PRAISES,
+const PHRASES = [HOW_TO, ...START, START_NEWS, NOT_HEARD, SORRY, BYE, ...FILLERS, LOADING, INTRO, NO_NEWS, NEWS_FAILED, ENDING, WHICH, TRY_AGAIN, ANSWER_IS, ...PRAISES,
   REMEMBER, WHICH_SEEN, MATH_INTRO, PROVERB_INTRO, SEASON_INTRO, MEMORY_INTRO];
 
 const PROVERBS = [
@@ -234,12 +243,12 @@ async function api(path, body, timeoutMs = 30000) {
 }
 
 let sendReasoning = true;
-async function chat(messages) {
+async function chat(messages, maxTokens = 300) {
   for (;;) {
-    const body = { model: CHAT_MODEL, messages, max_completion_tokens: 300 };
+    const body = { model: CHAT_MODEL, messages, max_completion_tokens: maxTokens };
     if (sendReasoning) body.reasoning_effort = 'none'; // 返事を速くするため推論は最小に
     try {
-      const d = await (await api('/v1/chat/completions', body)).json();
+      const d = await (await api('/v1/chat/completions', body, 60000)).json();
       return (d.choices?.[0]?.message?.content || '').trim();
     } catch (e) {
       // モデルが reasoning_effort に対応していなければ外してやり直す
@@ -585,11 +594,12 @@ async function record({ maxMs = 20000, startWaitMs = 8000, endQuietMs = 1500 } =
 
 const failText = (e) => (e && e.status === 401 ? BAD_KEY : navigator.onLine === false ? OFFLINE : SORRY);
 
-async function runTalk() {
+// context はさいしょに AI に伝えておくこと（読んだニュースなど）
+async function runTalk(context = '') {
   if (!hasKey()) return sayFace(NO_KEY, 'sad');
   if (navigator.onLine === false) return sayFace(OFFLINE, 'sad');
-  const history = [{ role: 'system', content: systemPrompt() }];
-  await sayFace(startPhrase());
+  const history = [{ role: 'system', content: systemPrompt() + (context ? '\n' + context : '') }];
+  await sayFace(context ? START_NEWS : startPhrase());
   for (;;) {
     render(talkHtml('neutral'));
     // しばらく押されなければ、あいさつしておわる
@@ -646,7 +656,119 @@ async function runTalk() {
 }
 
 // ---------------------------------------------------------------------------
-// 脳トレ: どれも3つから選ぶ。急がせない（時間の制限なし）。まちがえても1回はやり直せて、2回目は答えをやさしく教える
+// ニュース: NHK ニュースの RSS から、聞いてつらくならない話題だけを選んで読み上げる（本体の news.cpp と同じ）。
+// 選ぶのと、ご年配の方に聞きやすい言い方に直すのは OpenAI にまかせる（元の記事にないことは足さない）
+
+// 主要・暮らし・科学と文化・経済・スポーツ（社会・国際は事件や紛争が多いので読まない）
+const FEEDS = ['cat0', 'cat2', 'cat3', 'cat5', 'cat7'];
+const MAX_ITEMS = 40; // AI に渡す数
+const KEEP_MS = 60 * 60 * 1000; // 1時間は同じものを使う（料金をおさえるため）
+
+const PICK_PROMPT =
+  'あなたは高齢者施設で、ご年配の方にニュースを読み上げる係です。下のニュースの一覧から、聞いてもつらくならない話題を、' +
+  '多くて5つ選んでください。\n' +
+  '選ばないもの: 事件、事故、犯罪、詐欺、災害の被害、亡くなった・けがをした話、訃報、戦争・紛争・テロ、病気や感染症の不安、' +
+  '不祥事、情報漏えい、争いごと、暮らしや将来の不安をあおる話。少しでも迷ったら選ばない。\n' +
+  '選びたいもの: 季節や行事、文化、昔なつかしい話題、スポーツの明るい話題、科学の発見、動物、食べもの、地域の話題など。\n' +
+  '選んだものは、ご年配の方に耳で聞いてわかりやすい、ていねいな話し言葉（です・ます）に言いかえる。2〜3文、80文字くらい。' +
+  'むずかしい言葉やカタカナ語はやさしく言いかえる。元のニュースに書いていないことは足さない。見出しは15文字くらい。\n' +
+  '答えは次の JSON だけを書く: {"news":[{"title":"見出し","text":"読み上げる文"}]}\n' +
+  'ふさわしいものが無ければ {"news":[]} と書く。';
+
+// RSS の見出しと説明を「・見出し: 説明」の行にする（同じ見出しは1つだけ）
+async function fetchNewsList() {
+  const texts = await Promise.all(
+    FEEDS.map((c) =>
+      fetch(`${NEWS_PROXY}/rss/${c}.xml`)
+        .then((r) => (r.ok ? r.text() : ''))
+        .catch(() => '')
+    )
+  );
+  const seen = new Set();
+  let list = '';
+  for (const xml of texts) {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    for (const it of doc.querySelectorAll('item')) {
+      const title = (it.querySelector('title')?.textContent || '').trim();
+      if (!title || seen.has(title) || seen.size >= MAX_ITEMS) continue;
+      seen.add(title);
+      list += `・${title}: ${(it.querySelector('description')?.textContent || '').trim()}\n`;
+    }
+  }
+  return list;
+}
+
+// ニュースを集めて、選んでもらう。[{title, text}]、失敗したら null
+async function loadNews() {
+  const kept = store.get('news', null);
+  if (kept && Date.now() - kept.at < KEEP_MS) return kept.items;
+  const list = await fetchNewsList();
+  if (!list) return null;
+  const reply = await chat([{ role: 'system', content: PICK_PROMPT }, { role: 'user', content: list }], 1500);
+  // 前後に説明やかこみがついていても読めるように、{ から } までを取り出す
+  const a = reply.indexOf('{'), b = reply.lastIndexOf('}');
+  let items;
+  try {
+    items = (JSON.parse(reply.slice(a, b + 1)).news || []).filter((n) => n.title && n.text).slice(0, 5);
+  } catch {
+    console.warn('ニュースの答えが読めません', reply);
+    return null;
+  }
+  store.set('news', { at: Date.now(), items });
+  return items;
+}
+
+const spokenNews = (it) => `${it.title}。${it.text}`;
+
+async function runNews() {
+  if (!hasKey()) return sayFace(NO_KEY, 'sad');
+  if (navigator.onLine === false) return sayFace(OFFLINE, 'sad');
+  render(`<div class="facebox">${face('think')}</div><div class="cap">${esc(LOADING)}</div>`);
+  say(LOADING); // 話しているあいだに集める
+  let items = null;
+  try {
+    items = await loadNews();
+  } catch (e) {
+    console.warn(e);
+    if (e.status === 401) return sayFace(BAD_KEY, 'sad');
+  }
+  if (!items) return sayFace(NEWS_FAILED, 'sad');
+  if (!items.length) return sayFace(NO_NEWS, 'neutral');
+  prefetch(spokenNews(items[0]));
+  await sayFace(INTRO);
+
+  // 見出しと読み上げる文を出して読む。読んでいるあいだも、ボタンは押せる
+  for (let i = 0; i < items.length; ) {
+    const it = items[i];
+    render(
+      `<div class="top"><div class="qhead">NHKニュースより　${i + 1} / ${items.length}</div></div>` +
+        `<div class="news-title">${esc(it.title)}</div><div class="news-text">${esc(it.text)}</div>` +
+        '<div class="news-btns"><button data-b="next" style="background:var(--green)">つぎへ</button>' +
+        '<button data-b="again" style="background:var(--blue)">もう一度</button><button data-b="quit" style="background:var(--gray)">おわる</button></div>'
+    );
+    if (items[i + 1]) prefetch(spokenNews(items[i + 1]));
+    // 読み終わってから30秒押されなければ、つぎへ進む
+    const tap = waitTap();
+    const b = await Promise.race([tap, say(spokenNews(it)).then(() => Promise.race([tap, sleep(30000).then(() => 'next')]))]);
+    cancelTap();
+    stopSay();
+    if (b === 'quit') return;
+    if (b !== 'again') i++;
+  }
+
+  // 読み終わったら、ニュースの話につなげる
+  await sayFace(ENDING);
+  render(
+    `<div class="facebox">${face('happy')}</div>` +
+      '<div class="talk-btns"><button data-b="talk" style="background:var(--green)">お話しする</button><button data-b="no" style="background:var(--gray)">おわる</button></div>'
+  );
+  if ((await waitTap(60000)) !== 'talk') return;
+  const context = 'さきほど、次のニュースを読み上げました。この話題から会話をはじめてください。\n' + items.map((it) => `・${it.title}: ${it.text}`).join('\n');
+  await runTalk(context);
+}
+
+// ---------------------------------------------------------------------------
+// 脳トレ:どれも3つから選ぶ。急がせない（時間の制限なし）。まちがえても1回はやり直せて、2回目は答えをやさしく教える
 
 const IDLE_MS = 3 * 60 * 1000; // 3分さわらなければ、おわる
 
@@ -878,7 +1000,8 @@ function homeHtml() {
     `<div class="home-top"><svg class="gear" id="gear" viewBox="0 0 48 48" aria-label="せってい（3秒 長押し）">${gearSvg(0)}</svg>` +
     `<span id="date">${dateText(d)}</span><span id="clock">${clockText(d)}</span></div>` +
     `<div class="facebox" data-b="face"><svg class="face live" id="homeface" data-expr="neutral" viewBox="50 28 220 136">${faceInner('neutral')}</svg></div>` +
-    '<div class="home-btns"><button data-b="talk" style="background:var(--blue)">おはなし</button><button data-b="brain" style="background:var(--green)">脳トレ</button></div>'
+    '<div class="home-btns"><button data-b="talk" style="background:var(--blue)">おはなし</button><button data-b="news" style="background:var(--orange)">ニュース</button>' +
+    '<button data-b="brain" class="wide" style="background:var(--green)">脳トレ</button></div>'
   );
 }
 function gearSvg(progress) {
@@ -967,6 +1090,9 @@ async function home() {
     } else if (b === 'talk') {
       stopSay();
       await runTalk();
+    } else if (b === 'news') {
+      stopSay();
+      await runNews();
     } else if (b === 'brain') {
       stopSay();
       await runBrain();
