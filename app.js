@@ -247,7 +247,8 @@ async function api(path, body, timeoutMs = 30000) {
         signal: ctl.signal,
       });
     } catch (e) {
-      lastError = ctl.signal.aborted ? 'OpenAI の返事が おそい' : `OpenAI に つながらない (${e.message})`.slice(0, 80);
+      // OpenAI は、キーのまちがいや残高不足のときも、ブラウザには「つながらない」としか見せない
+      lastError = ctl.signal.aborted ? 'OpenAI の返事が おそい' : 'OpenAI を使えない（キーのまちがい・残高不足・ネットの不調のどれか。設定で「ほぞん」を押すと キーを確かめます）';
       throw e;
     }
     if (!r.ok) throw new ApiError(r.status, await r.text());
@@ -967,13 +968,28 @@ async function runBrain() {
 // ---------------------------------------------------------------------------
 // 設定（ホームの左上の歯車を3秒長押しする。職員さん用）
 
+// キーで OpenAI を使えるか確かめる。OpenAI はエラーのときブラウザに中身を見せないので、
+// 「鍵がちがう」「残高が無い」「つながらない」は見分けられない。使えたかどうかだけ
+async function keyWorks(key) {
+  const ctl = new AbortController();
+  const tm = setTimeout(() => ctl.abort(), 15000);
+  try {
+    return (await fetch('https://api.openai.com/v1/models', { headers: { Authorization: 'Bearer ' + key }, signal: ctl.signal })).ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(tm);
+  }
+}
+
 async function runSettings() {
   const draft = { ...cfg };
+  let warn = '';
   for (;;) {
     const voiceOpts = jaVoices.map((v) => `<option value="${esc(v.name)}"${v.name === (pickVoice() || {}).name ? ' selected' : ''}>${esc(v.name)}</option>`).join('');
     render(
       '<div class="top"><div class="qhead">せってい（職員さん用）</div></div>' +
-        `<div class="settings">
+        `<div class="settings">${warn ? `<p class="warn">${esc(warn)}</p>` : ''}
           <label for="key">OpenAI の APIキー</label>
           <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(draft.apiKey)}" placeholder="sk-...">
           <p class="note">「おはなし」と AI の声に使います。キーは この端末の中にだけ保存され、ほかには送りません（OpenAI に使うときを除く）。
@@ -992,7 +1008,7 @@ async function runSettings() {
         </div>`
     );
     const read = () => {
-      draft.apiKey = document.getElementById('key').value.trim();
+      draft.apiKey = document.getElementById('key').value.replace(/\s+/g, ''); // 貼り付けで入った空白や改行を取る
       draft.rate = +document.getElementById('rate').value;
       if (jaVoices.length) draft.voice = document.getElementById('voice').value;
     };
@@ -1008,6 +1024,18 @@ async function runSettings() {
     } else if (b === 'save') {
       Object.assign(cfg, draft);
       saveCfg();
+      // 保存はする。使えないキーなら、ここに残って知らせる
+      if (draft.apiKey) {
+        render(`<div class="facebox">${face('think', false)}</div><div class="cap">キーを 確かめています…</div>`);
+        if (/[^\x21-\x7e]/.test(draft.apiKey)) {
+          warn = 'キーに 全角の文字などが まじっています。キーを もう一度 貼り付けてください。';
+          continue;
+        }
+        if (!(await keyWorks(draft.apiKey))) {
+          warn = 'このキーでは OpenAI を使えませんでした。キーの まちがい（一部が欠けている など）、使えなくなったキー、OpenAI の残高不足、インターネットに つながっていない、のどれかです。';
+          continue;
+        }
+      }
       warmVoices();
       return;
     }
