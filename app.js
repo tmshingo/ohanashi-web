@@ -218,10 +218,19 @@ const sfx = {
 // ---------------------------------------------------------------------------
 // OpenAI
 
+// うまくいかなかった理由（失敗したとき、画面に小さく出す。職員さんが見て直せるように）
+let lastError = '';
+
 class ApiError extends Error {
   constructor(status, text) {
     super(`OpenAI ${status}: ${text.slice(0, 200)}`);
     this.status = status;
+    let code = '';
+    try {
+      const e = JSON.parse(text).error || {};
+      code = e.code || e.type || e.message || '';
+    } catch {}
+    lastError = `OpenAI ${status} ${code}`.slice(0, 80);
   }
 }
 async function api(path, body, timeoutMs = 30000) {
@@ -229,12 +238,18 @@ async function api(path, body, timeoutMs = 30000) {
   const tm = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const json = !(body instanceof FormData);
-    const r = await fetch('https://api.openai.com' + path, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + cfg.apiKey, ...(json ? { 'Content-Type': 'application/json' } : {}) },
-      body: json ? JSON.stringify(body) : body,
-      signal: ctl.signal,
-    });
+    let r;
+    try {
+      r = await fetch('https://api.openai.com' + path, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + cfg.apiKey, ...(json ? { 'Content-Type': 'application/json' } : {}) },
+        body: json ? JSON.stringify(body) : body,
+        signal: ctl.signal,
+      });
+    } catch (e) {
+      lastError = ctl.signal.aborted ? 'OpenAI の返事が おそい' : `OpenAI に つながらない (${e.message})`.slice(0, 80);
+      throw e;
+    }
     if (!r.ok) throw new ApiError(r.status, await r.text());
     return r;
   } finally {
@@ -485,9 +500,9 @@ function faceInner(e = 'neutral', mouth = 0, blink = false) {
 const face = (expr = 'neutral', live = true) =>
   `<svg class="face${live ? ' live' : ''}" data-expr="${expr}" viewBox="50 28 220 136" role="img" aria-label="スタックチャンの 顔">${faceInner(expr)}</svg>`;
 
-// 顔を出して、字幕つきで話す
-async function sayFace(text, expr = 'happy') {
-  render(`<div class="facebox">${face(expr)}</div><div class="cap">${esc(text)}</div>`);
+// 顔を出して、字幕つきで話す。why があれば、うまくいかなかった理由を下に小さく出す
+async function sayFace(text, expr = 'happy', why = '') {
+  render(`<div class="facebox">${face(expr)}</div><div class="cap">${esc(text)}</div>` + (why ? `<div class="why">${esc(why)}</div>` : ''));
   await say(text);
 }
 
@@ -628,7 +643,7 @@ async function runTalk(context = '') {
       heard = await transcribe(rec.blob);
     } catch (e) {
       console.warn(e);
-      await sayFace(failText(e), 'sad');
+      await sayFace(failText(e), 'sad', lastError);
       if (e.status === 401) return;
       continue;
     }
@@ -646,7 +661,7 @@ async function runTalk(context = '') {
     }
     if (!reply) {
       history.pop();
-      await sayFace(SORRY, 'sad');
+      await sayFace(SORRY, 'sad', lastError);
       continue;
     }
     history.push({ role: 'assistant', content: reply });
@@ -680,8 +695,14 @@ async function fetchNewsList() {
   const texts = await Promise.all(
     FEEDS.map((c) =>
       fetch(`${NEWS_PROXY}/rss/${c}.xml`)
-        .then((r) => (r.ok ? r.text() : ''))
-        .catch(() => '')
+        .then((r) => {
+          if (!r.ok) lastError = `ニュースの中継 ${r.status}`;
+          return r.ok ? r.text() : '';
+        })
+        .catch((e) => {
+          lastError = `ニュースの中継に つながらない (${e.message})`.slice(0, 80);
+          return '';
+        })
     )
   );
   const seen = new Set();
@@ -703,7 +724,10 @@ async function loadNews() {
   const kept = store.get('news', null);
   if (kept && Date.now() - kept.at < KEEP_MS) return kept.items;
   const list = await fetchNewsList();
-  if (!list) return null;
+  if (!list) {
+    lastError ||= 'ニュースの見出しが 0件';
+    return null;
+  }
   const reply = await chat([{ role: 'system', content: PICK_PROMPT }, { role: 'user', content: list }], 1500);
   // 前後に説明やかこみがついていても読めるように、{ から } までを取り出す
   const a = reply.indexOf('{'), b = reply.lastIndexOf('}');
@@ -712,6 +736,7 @@ async function loadNews() {
     items = (JSON.parse(reply.slice(a, b + 1)).news || []).filter((n) => n.title && n.text).slice(0, 5);
   } catch {
     console.warn('ニュースの答えが読めません', reply);
+    lastError = 'AI の答えが読めない: ' + reply.slice(0, 40);
     return null;
   }
   store.set('news', { at: Date.now(), items });
@@ -726,13 +751,15 @@ async function runNews() {
   render(`<div class="facebox">${face('think')}</div><div class="cap">${esc(LOADING)}</div>`);
   say(LOADING); // 話しているあいだに集める
   let items = null;
+  lastError = '';
   try {
     items = await loadNews();
   } catch (e) {
     console.warn(e);
-    if (e.status === 401) return sayFace(BAD_KEY, 'sad');
+    if (e.status === 401) return sayFace(BAD_KEY, 'sad', lastError);
+    lastError ||= String(e.message || e).slice(0, 80);
   }
-  if (!items) return sayFace(NEWS_FAILED, 'sad');
+  if (!items) return sayFace(NEWS_FAILED, 'sad', lastError);
   if (!items.length) return sayFace(NO_NEWS, 'neutral');
   prefetch(spokenNews(items[0]));
   await sayFace(INTRO);
