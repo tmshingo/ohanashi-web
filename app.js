@@ -1001,7 +1001,7 @@ async function runSettings() {
   for (;;) {
     const voiceOpts = jaVoices.map((v) => `<option value="${esc(v.name)}"${v.name === (pickVoice() || {}).name ? ' selected' : ''}>${esc(v.name)}</option>`).join('');
     render(
-      '<div class="top"><div class="qhead">せってい（職員さん用）</div></div>' +
+      `<div class="top"><div class="qhead">せってい（職員さん用）<span class="ver">版 ${VERSION}</span></div></div>` +
         `<div class="settings">${warn ? `<p class="warn">${esc(warn)}</p>` : ''}
           <label for="key">OpenAI の APIキー</label>
           <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(draft.apiKey)}" placeholder="sk-...">
@@ -1195,11 +1195,30 @@ async function keepAwake() {
   } catch {}
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') keepAwake();
+  if (document.visibilityState !== 'visible') return;
+  keepAwake();
+  if (document.getElementById('homeface')) checkUpdate(); // ホームにいるときだけ（使っている途中では読み込み直さない）
 });
+
+// この版の番号（index.html が app.js?v=… で読み込む。tools/publish_ohanashi.sh が付ける）
+const VERSION = ((document.currentScript && document.currentScript.src.match(/[?&]v=([0-9a-f]+)/)) || [])[1] || '?';
+
+// 新しい版が出ていたら読み込み直す（iPhone は前のページをしばらく覚えているため）。
+// 覚えているページを使わないよう、URL を変えて開き直す。同じ版へは1回だけ
+async function checkUpdate() {
+  try {
+    const html = await (await fetch('./?check=' + Date.now(), { cache: 'no-store' })).text();
+    const v = (html.match(/app\.js\?v=([0-9a-f]+)/) || [])[1];
+    if (v && v !== VERSION && sessionStorage.getItem('ohanashi.reloaded') !== v) {
+      sessionStorage.setItem('ohanashi.reloaded', v);
+      location.replace('./?v=' + v);
+    }
+  } catch {}
+}
 
 // 音を出すには、さいしょに一度さわってもらう必要がある（iPhone のきまり）
 async function start() {
+  checkUpdate();
   render(
     `<div class="start">${face('happy', false)}<button id="start">はじめる</button><p class="note">音が出ます。音量を上げてください。</p></div>`
   );

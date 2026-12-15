@@ -72,6 +72,7 @@ button:active { transform: scale(0.96); }
   font-weight: bold;
   font-size: clamp(20px, 5vmin, 44px);
 }
+.qhead .ver { margin-left: 1em; font-size: 0.6em; color: #888; font-weight: normal; }
 .qhead.big { color: var(--accent); font-size: clamp(28px, 7.4vmin, 64px); }
 .back {
   background: var(--gray);
