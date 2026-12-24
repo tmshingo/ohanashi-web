@@ -141,9 +141,13 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // 画面に出す文は、言葉の間の空白を取る（空白は読み上げの間のためのもの）
 const noSpaces = (s) => s.replace(/ /g, '');
 
+// cls が 'scroll' のときは、ページ全体を縦にスクロールさせる（設定画面。古い iPhone の Safari では、
+// 画面に固定した枠の中だけをスクロールさせる作りだと、スクロールできないことがあるため）
 function render(html, cls = '') {
   $app.className = cls;
   $app.innerHTML = html;
+  document.documentElement.classList.toggle('scroll', cls === 'scroll');
+  if (cls === 'scroll') window.scrollTo(0, 0);
 }
 
 // ボタン（data-b のついたもの）が押されるのを待つ。押されたボタンの data-b、時間切れなら null
@@ -1001,8 +1005,9 @@ async function runSettings() {
   for (;;) {
     const voiceOpts = jaVoices.map((v) => `<option value="${esc(v.name)}"${v.name === (pickVoice() || {}).name ? ' selected' : ''}>${esc(v.name)}</option>`).join('');
     render(
-      `<div class="top"><div class="qhead">せってい（職員さん用）<span class="ver">版 ${VERSION}</span></div></div>` +
-        `<div class="settings">${warn ? `<p class="warn">${esc(warn)}</p>` : ''}
+      // 「ほぞん」「やめる」は上にも置く（スクロールしなくても押せるように）
+      '<div class="top"><div class="qhead">せってい</div><button class="back" data-b="save" style="background:var(--green)">ほぞん</button><button class="back" data-b="back">やめる</button></div>' +
+        `<div class="settings"><p class="note">職員さん用　版 ${VERSION}</p>${warn ? `<p class="warn">${esc(warn)}</p>` : ''}
           <label for="key">OpenAI の APIキー</label>
           <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(draft.apiKey)}" placeholder="sk-...">
           <p class="note">「おはなし」と AI の声に使います。キーは この端末の中にだけ保存され、ほかには送りません（OpenAI に使うときを除く）。
@@ -1018,7 +1023,8 @@ async function runSettings() {
           <p class="note">声が小さいときは、iPhone の横の音量ボタンで大きくしてください。マナーモード（消音）だと鳴らないことがあります。</p>
           <div class="row"><button data-b="test" style="background:var(--teal)">声を ためす</button></div>
           <div class="row"><button data-b="save" style="background:var(--green)">ほぞん</button><button data-b="back" style="background:var(--gray)">やめる</button></div>
-        </div>`
+        </div>`,
+      'scroll'
     );
     const read = () => {
       draft.apiKey = document.getElementById('key').value.replace(/\s+/g, ''); // 貼り付けで入った空白や改行を取る

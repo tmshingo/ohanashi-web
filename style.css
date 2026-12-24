@@ -243,8 +243,12 @@ button:active { transform: scale(0.96); }
   font-size: clamp(44px, 14vmin, 140px);
 }
 
-/* 設定 */
-.settings { flex: 1; overflow-y: auto; padding: var(--gap) 4vmin; font-size: clamp(17px, 3.6vmin, 30px); -webkit-user-select: text; user-select: text; }
+/* 設定。ページ全体をふつうにスクロールさせる（古い iPhone の Safari では、固定した枠の中だけのスクロールが効かないことがあるため） */
+html.scroll { height: auto; overflow-y: auto; }
+html.scroll body { height: auto; overflow: visible; touch-action: pan-y; }
+html.scroll #app { position: static; min-height: 100vh; }
+html.scroll .top { position: sticky; top: 0; z-index: 1; background: var(--bg); padding-bottom: var(--gap); padding-top: max(var(--gap), env(safe-area-inset-top)); }
+.settings { flex: 1; padding: var(--gap) 4vmin calc(var(--gap) * 4); font-size: clamp(17px, 3.6vmin, 30px); -webkit-user-select: text; user-select: text; }
 .settings label { display: block; margin: 2.4vmin 0 1vmin; color: var(--accent); font-weight: bold; }
 .settings input[type=password], .settings select {
   width: 100%;
