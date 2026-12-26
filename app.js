@@ -1,4 +1,4 @@
-// おはなし（Web 版）: お年寄り向け「おはなし」アプリの「おはなし」「ニュース」「脳トレ」を、iPhone / iPad の Safari で動かす。
+// おはなし（Web 版）: お年寄り向け「おはなし」アプリの「おはなし」「ニュース」「脳トレ」「豆知識」を、iPhone / iPad の Safari で動かす。
 // 言葉や問題は本体（src/elder/）と同じ。顔は知育アプリの Web 版（web/app.js）と同じ形。
 // OpenAI の APIキーは、職員さんが設定画面で入れて、この端末の中（localStorage）だけに保存する。ページには入れない。
 // キーが無いときは、脳トレだけ使える（声は端末の読み上げ）。
@@ -42,7 +42,7 @@ const hasKey = () => cfg.apiKey.length > 0;
 // ---------------------------------------------------------------------------
 // ことば（本体と同じ）
 
-const HOW_TO = 'こんにちは。お話しは 青、ニュースは だいだい色、脳トレは 緑の ボタンを 押してくださいね。';
+const HOW_TO = 'こんにちは。お話しは 青、ニュースは だいだい色、脳トレは 緑、豆知識は むらさきの ボタンを 押してくださいね。';
 const VOICE_TEST = 'この くらいの 大きさで、聞こえますか？';
 
 // おはなし
@@ -69,6 +69,14 @@ const NO_NEWS = 'きょうは、お伝えできる ニュースが 見つかり�
 const NEWS_FAILED = 'ニュースを 読みこめませんでした。少したってから、また お願いします。';
 const ENDING = 'きょうの ニュースは 以上です。気になった ニュースについて、お話し しましょうか？';
 
+// 健康豆知識
+const TIPS_MAKING = '健康の 豆知識を 考えますね。少し お待ちください。';
+const TIPS_MAKING_MORE = 'ほかの 豆知識を 考えますね。';
+const TIPS_INTRO = '健康の 豆知識です。気になることは、職員さんや お医者さんに 相談してくださいね。';
+const TIPS_INTRO_MORE = 'つづきの 豆知識です。';
+const TIPS_MORE_Q = 'ほかの 豆知識も 聞きますか？';
+const TIPS_FAILED = '豆知識を 考えられませんでした。少したってから、また お願いします。';
+
 // 脳トレ
 const WHICH = 'どれで あそびますか？';
 const TRY_AGAIN = 'おしいですね。もう一度 選んでみてください。';
@@ -84,7 +92,8 @@ const MEMORY_INTRO = 'おぼえて 思い出す あそび です。';
 const score = (ok, n) => `${n}問中 ${ok}問 正解でした。おつかれさまでした。`;
 
 // 先に作っておく声（AI の声を使うとき）
-const PHRASES = [HOW_TO, ...START, START_NEWS, NOT_HEARD, SORRY, BYE, ...FILLERS, LOADING, INTRO, NO_NEWS, NEWS_FAILED, ENDING, WHICH, TRY_AGAIN, ANSWER_IS, ...PRAISES,
+const PHRASES = [HOW_TO, ...START, START_NEWS, NOT_HEARD, SORRY, BYE, ...FILLERS, LOADING, INTRO, NO_NEWS, NEWS_FAILED, ENDING,
+  TIPS_MAKING, TIPS_MAKING_MORE, TIPS_INTRO, TIPS_INTRO_MORE, TIPS_MORE_Q, TIPS_FAILED, WHICH, TRY_AGAIN, ANSWER_IS, ...PRAISES,
   REMEMBER, WHICH_SEEN, MATH_INTRO, PROVERB_INTRO, SEASON_INTRO, MEMORY_INTRO];
 
 const PROVERBS = [
@@ -748,7 +757,32 @@ async function loadNews() {
   return items;
 }
 
-const spokenNews = (it) => `${it.title}。${it.text}`;
+const spokenText = (it) => `${it.title}。${it.text}`;
+
+// はじめに intro を言ってから、見出しと読み上げる文を1つずつ出して読む（ニュースと豆知識）。
+// 読んでいるあいだも、ボタンは押せる。おわるが押されたら false
+async function readArticles(source, intro, items) {
+  prefetch(spokenText(items[0]));
+  await sayFace(intro);
+  for (let i = 0; i < items.length; ) {
+    const it = items[i];
+    render(
+      `<div class="top"><div class="qhead">${esc(source)}　${i + 1} / ${items.length}</div></div>` +
+        `<div class="news-title">${esc(it.title)}</div><div class="news-text">${esc(it.text)}</div>` +
+        '<div class="news-btns"><button data-b="next" style="background:var(--green)">つぎへ</button>' +
+        '<button data-b="again" style="background:var(--blue)">もう一度</button><button data-b="quit" style="background:var(--gray)">おわる</button></div>'
+    );
+    if (items[i + 1]) prefetch(spokenText(items[i + 1]));
+    // 読み終わってから30秒押されなければ、つぎへ進む
+    const tap = waitTap();
+    const b = await Promise.race([tap, say(spokenText(it)).then(() => Promise.race([tap, sleep(30000).then(() => 'next')]))]);
+    cancelTap();
+    stopSay();
+    if (b === 'quit') return false;
+    if (b !== 'again') i++;
+  }
+  return true;
+}
 
 async function runNews() {
   if (!hasKey()) return sayFace(NO_KEY, 'sad');
@@ -766,27 +800,7 @@ async function runNews() {
   }
   if (!items) return sayFace(NEWS_FAILED, 'sad', lastError);
   if (!items.length) return sayFace(NO_NEWS, 'neutral');
-  prefetch(spokenNews(items[0]));
-  await sayFace(INTRO);
-
-  // 見出しと読み上げる文を出して読む。読んでいるあいだも、ボタンは押せる
-  for (let i = 0; i < items.length; ) {
-    const it = items[i];
-    render(
-      `<div class="top"><div class="qhead">NHKニュースより　${i + 1} / ${items.length}</div></div>` +
-        `<div class="news-title">${esc(it.title)}</div><div class="news-text">${esc(it.text)}</div>` +
-        '<div class="news-btns"><button data-b="next" style="background:var(--green)">つぎへ</button>' +
-        '<button data-b="again" style="background:var(--blue)">もう一度</button><button data-b="quit" style="background:var(--gray)">おわる</button></div>'
-    );
-    if (items[i + 1]) prefetch(spokenNews(items[i + 1]));
-    // 読み終わってから30秒押されなければ、つぎへ進む
-    const tap = waitTap();
-    const b = await Promise.race([tap, say(spokenNews(it)).then(() => Promise.race([tap, sleep(30000).then(() => 'next')]))]);
-    cancelTap();
-    stopSay();
-    if (b === 'quit') return;
-    if (b !== 'again') i++;
-  }
+  if (!(await readArticles('NHKニュースより', INTRO, items))) return;
 
   // 読み終わったら、ニュースの話につなげる
   await sayFace(ENDING);
@@ -800,7 +814,81 @@ async function runNews() {
 }
 
 // ---------------------------------------------------------------------------
-// 脳トレ:どれも3つから選ぶ。急がせない（時間の制限なし）。まちがえても1回はやり直せて、2回目は答えをやさしく教える
+// 健康豆知識: OpenAI に、その場で健康の豆知識を3つずつ作ってもらって読む（本体の tips.cpp と同じ）。
+// 広く知られた確かな生活の工夫だけにしてもらう。薬・サプリメント・病気の診断や治療の話はしない。
+// はじめに「気になることは職員さんやお医者さんに」と必ず言う。テーマはこちらで選んで渡す
+
+const TIPS_TOPICS = [
+  '水分をとること', 'ぐっすり眠る工夫', '口と歯の手入れ', 'よくかんで食べること', '足腰を守ること',
+  '転ばない工夫', '手洗い・うがい', '目を休めること', '耳の健康', 'よい姿勢',
+  '深呼吸', '笑うこと', '人と話すこと', '指先を使うこと', '歌うこと',
+  '日の光をあびること', 'この季節の体調管理', '食事をおいしく食べる工夫', '体を温めること', 'お風呂の入り方',
+];
+
+const TIPS_PROMPT =
+  'あなたは高齢者施設で、ご年配の方に健康の豆知識を話す係です。下のテーマで、健康の豆知識を1つずつ、合わせて3つ作ってください。\n' +
+  '守ること:\n' +
+  '- 広く知られた、確かな生活の工夫だけを書く。はっきりしないこと、新しい研究の話、くわしい数字（量・回数・時間）は書かない。\n' +
+  '- 薬、サプリメント、健康食品、特定の商品、病気の診断や治療の話はしない。\n' +
+  '- 不安をあおらない。前向きで、今日からできる小さなことにする。\n' +
+  '- 運動や食事の話には「無理のない範囲で」「体調に合わせて」などと添える（持病のある方もいるため）。\n' +
+  '- ご年配の方に耳で聞いてわかりやすい、ていねいな話し言葉（です・ます）。2〜3文、80文字くらい。むずかしい言葉やカタカナ語は使わない。見出しは12文字くらい。\n' +
+  '- 「これまでに話した見出し」と同じ話はしない。\n' +
+  '答えは次の JSON だけを書く: {"tips":[{"title":"見出し","text":"読み上げる文"}]}';
+
+const toldTips = []; // 話した見出し（ページを閉じると忘れる）
+
+// 豆知識を3つ作ってもらう。[{title, text}]、失敗したら null
+async function makeTips() {
+  const d = new Date();
+  const user =
+    `今日は${d.getMonth() + 1}月${d.getDate()}日です。\n` +
+    `テーマ: ${shuffle([...TIPS_TOPICS]).slice(0, 3).join('、')}\n` +
+    `これまでに話した見出し: ${toldTips.join('、') || 'なし'}`;
+  const reply = await chat([{ role: 'system', content: TIPS_PROMPT }, { role: 'user', content: user }], 1000);
+  // 前後に説明やかこみがついていても読めるように、{ から } までを取り出す
+  const a = reply.indexOf('{'), b = reply.lastIndexOf('}');
+  try {
+    const tips = (JSON.parse(reply.slice(a, b + 1)).tips || []).filter((t) => t.title && t.text).slice(0, 3);
+    toldTips.push(...tips.map((t) => t.title));
+    toldTips.splice(0, Math.max(0, toldTips.length - 15));
+    return tips.length ? tips : null;
+  } catch {
+    console.warn('豆知識の答えが読めません', reply);
+    lastError = 'AI の答えが読めない: ' + reply.slice(0, 40);
+    return null;
+  }
+}
+
+async function runTips() {
+  if (!hasKey()) return sayFace(NO_KEY, 'sad');
+  if (navigator.onLine === false) return sayFace(OFFLINE, 'sad');
+  for (let first = true; ; first = false) {
+    // 「考えますね」と言っているあいだに作ってもらう
+    const making = first ? TIPS_MAKING : TIPS_MAKING_MORE;
+    render(`<div class="facebox">${face('think')}</div><div class="cap">${esc(making)}</div>`);
+    say(making);
+    let tips = null;
+    lastError = '';
+    try {
+      tips = await makeTips();
+    } catch (e) {
+      console.warn(e);
+    }
+    if (!tips) return sayFace(TIPS_FAILED, 'sad', lastError);
+    if (!(await readArticles('健康豆知識', first ? TIPS_INTRO : TIPS_INTRO_MORE, tips))) return;
+
+    await sayFace(TIPS_MORE_Q);
+    render(
+      `<div class="facebox">${face('happy')}</div>` +
+        '<div class="talk-btns"><button data-b="more" style="background:var(--green)">もっと聞く</button><button data-b="no" style="background:var(--gray)">おわる</button></div>'
+    );
+    if ((await waitTap(60000)) !== 'more') return;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 脳トレ: どれも3つから選ぶ。急がせない（時間の制限なし）。まちがえても1回はやり直せて、2回目は答えをやさしく教える
 
 const IDLE_MS = 3 * 60 * 1000; // 3分さわらなければ、おわる
 
@@ -1065,7 +1153,7 @@ async function runSettings() {
 }
 
 // ---------------------------------------------------------------------------
-// ホーム: 上に今日の日づけと時刻、まん中にスタックチャンの顔、下に大きな「おはなし」「脳トレ」ボタン。
+// ホーム: 上に今日の日づけと時刻、まん中にスタックチャンの顔、下に大きな「おはなし」「ニュース」「脳トレ」「豆知識」ボタン。
 // 顔をさわると、使い方を話す
 
 const dateText = (d) => `${d.getMonth() + 1}月${d.getDate()}日(${WDAY[d.getDay()]})`;
@@ -1078,7 +1166,7 @@ function homeHtml() {
     `<span id="date">${dateText(d)}</span><span id="clock">${clockText(d)}</span></div>` +
     `<div class="facebox" data-b="face"><svg class="face live" id="homeface" data-expr="neutral" viewBox="50 28 220 136">${faceInner('neutral')}</svg></div>` +
     '<div class="home-btns"><button data-b="talk" style="background:var(--blue)">おはなし</button><button data-b="news" style="background:var(--orange)">ニュース</button>' +
-    '<button data-b="brain" class="wide" style="background:var(--green)">脳トレ</button></div>'
+    '<button data-b="brain" style="background:var(--green)">脳トレ</button><button data-b="tips" style="background:var(--purple)">豆知識</button></div>'
   );
 }
 function gearSvg(progress) {
@@ -1170,6 +1258,9 @@ async function home() {
     } else if (b === 'news') {
       stopSay();
       await runNews();
+    } else if (b === 'tips') {
+      stopSay();
+      await runTips();
     } else if (b === 'brain') {
       stopSay();
       await runBrain();

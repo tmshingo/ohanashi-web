@@ -120,7 +120,7 @@ button:active { transform: scale(0.96); }
   padding: var(--gap) var(--gap) var(--gap) calc(var(--gap) * 2 + max(48px, 10vmin));
   position: relative;
   font-weight: bold;
-  font-size: clamp(26px, 7.4vmin, 64px);
+  font-size: clamp(18px, min(7.4vmin, 6vw), 64px); /* 幅のせまい iPhone でも、日づけと時刻が1行に入るように */
   white-space: nowrap;
 }
 #clock { margin-left: auto; }
@@ -141,12 +141,13 @@ button:active { transform: scale(0.96); }
   padding: var(--gap);
   height: min(40vh, 60vmin);
 }
-.home-btns .wide { grid-column: span 2; }
 @media (orientation: landscape) {
-  .home-btns { grid-template-rows: none; grid-template-columns: repeat(3, 1fr); height: min(34vh, 30vmin); }
-  .home-btns .wide { grid-column: auto; }
+  .home-btns { grid-template-rows: none; grid-template-columns: repeat(4, 1fr); height: min(34vh, 30vmin); }
 }
-.home-btns button { font-size: clamp(30px, 9vmin, 100px); }
+.home-btns button { font-size: clamp(22px, min(9vmin, 9vw), 100px); }
+@media (orientation: landscape) {
+  .home-btns button { font-size: clamp(20px, min(9vmin, 4.6vw), 100px); } /* 4つ横にならぶので、幅に合わせる */
+}
 
 /* ニュース */
 .news-title { flex: 0 0 auto; padding: 2vmin 4vmin 0; color: var(--accent); font-weight: bold; font-size: clamp(28px, 8vmin, 72px); line-height: 1.3; }
