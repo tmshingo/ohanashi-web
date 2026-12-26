@@ -19,7 +19,7 @@ const TTS_INSTRUCTIONS =
   'ご年配の方に話しかけるように、落ち着いた温かい声で、ゆっくり、はっきり、ていねいに話してください。' +
   '語尾まではっきり発音してください。';
 
-const DEFAULTS = { apiKey: '', aiVoice: true, rate: 0.9, voice: '' };
+const DEFAULTS = { apiKey: '', aiVoice: true, rate: 0.9, voice: '', staff: '', doctor: '' };
 const store = {
   get(k, d) {
     try {
@@ -38,6 +38,11 @@ const store = {
 const cfg = Object.assign({}, DEFAULTS, store.get('cfg', {}));
 const saveCfg = () => store.set('cfg', cfg);
 const hasKey = () => cfg.apiKey.length > 0;
+// 相談する人の呼び方。設定で名前を入れると、せりふの「職員さん」「お医者さん」をその名前に代える
+// （ご家庭で使うとき。名前はこの端末の中にだけ保存して、ページには入れない）
+const staffName = () => cfg.staff || '職員さん';
+const doctorName = () => cfg.doctor || 'お医者さん';
+const people = (s) => s.replace(/職員さん/g, staffName()).replace(/お医者さん/g, doctorName());
 
 // ---------------------------------------------------------------------------
 // ことば（本体と同じ）
@@ -336,7 +341,7 @@ function aiVoiceData(text) {
 }
 const useAiVoice = () => hasKey() && cfg.aiVoice;
 // 先に声を作っておく（待たせないため）
-const prefetch = (text) => useAiVoice() && aiVoiceData(text).catch(() => {});
+const prefetch = (text) => useAiVoice() && aiVoiceData(people(text)).catch(() => {});
 
 let jaVoices = [];
 function loadVoices() {
@@ -351,6 +356,7 @@ const pickVoice = () => jaVoices.find((v) => v.name === cfg.voice) || jaVoices.f
 let speakSeq = 0;
 let playing = null; // 鳴らしている AI の声
 async function say(text) {
+  text = people(text);
   stopSay();
   const seq = speakSeq;
   if (useAiVoice()) {
@@ -516,7 +522,7 @@ const face = (expr = 'neutral', live = true) =>
 
 // 顔を出して、字幕つきで話す。why があれば、うまくいかなかった理由を下に小さく出す
 async function sayFace(text, expr = 'happy', why = '') {
-  render(`<div class="facebox">${face(expr)}</div><div class="cap">${esc(text)}</div>` + (why ? `<div class="why">${esc(why)}</div>` : ''));
+  render(`<div class="facebox">${face(expr)}</div><div class="cap">${esc(people(text))}</div>` + (why ? `<div class="why">${esc(why)}</div>` : ''));
   await say(text);
 }
 
@@ -544,7 +550,7 @@ function systemPrompt() {
     '- 同じ話を何度されても、はじめて聞くように楽しく聞く。まちがいを指摘したり、直したりしない。\n' +
     '- 聞き取れない・意味がわからない発言でも「そうなんですね」と受け止めてから、やさしく話を続ける。\n' +
     '- 病気、薬、お金、契約のことは判断しない。体が痛い、具合が悪い、転んだ、苦しい、つらい、死にたい などの話が出たら、' +
-    '心配していることを伝え、近くの職員さんに知らせるよう、やさしくすすめる。\n' +
+    `心配していることを伝え、近くの${staffName()}に知らせるよう、やさしくすすめる。\n` +
     '- 住所、電話番号、暗証番号などは聞かない。'
   );
 }
@@ -844,7 +850,8 @@ async function makeTips() {
   const user =
     `今日は${d.getMonth() + 1}月${d.getDate()}日です。\n` +
     `テーマ: ${shuffle([...TIPS_TOPICS]).slice(0, 3).join('、')}\n` +
-    `これまでに話した見出し: ${toldTips.join('、') || 'なし'}`;
+    `これまでに話した見出し: ${toldTips.join('、') || 'なし'}\n` +
+    `相談をすすめるときは「${staffName()}」や「${doctorName()}」と呼ぶ。`;
   const reply = await chat([{ role: 'system', content: TIPS_PROMPT }, { role: 'user', content: user }], 1000);
   // 前後に説明やかこみがついていても読めるように、{ から } までを取り出す
   const a = reply.indexOf('{'), b = reply.lastIndexOf('}');
@@ -1096,6 +1103,11 @@ async function runSettings() {
       // 「ほぞん」「やめる」は上にも置く（スクロールしなくても押せるように）
       '<div class="top"><div class="qhead">せってい</div><button class="back" data-b="save" style="background:var(--green)">ほぞん</button><button class="back" data-b="back">やめる</button></div>' +
         `<div class="settings"><p class="note">職員さん用　版 ${VERSION}</p>${warn ? `<p class="warn">${esc(warn)}</p>` : ''}
+          <label for="staff">相談する人（ふだん）</label>
+          <input id="staff" type="text" autocomplete="off" value="${esc(draft.staff)}" placeholder="職員さん">
+          <label for="doctor">相談する人（体のこと）</label>
+          <input id="doctor" type="text" autocomplete="off" value="${esc(draft.doctor)}" placeholder="お医者さん">
+          <p class="note">名前を入れると、「職員さんに 知らせてください」などの「職員さん」「お医者さん」が その名前になります（例: ○○さん）。空なら そのままです。名前は この端末の中にだけ保存されます。</p>
           <label for="key">OpenAI の APIキー</label>
           <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(draft.apiKey)}" placeholder="sk-...">
           <p class="note">「おはなし」と AI の声に使います。キーは この端末の中にだけ保存され、ほかには送りません（OpenAI に使うときを除く）。
@@ -1116,6 +1128,8 @@ async function runSettings() {
     );
     const read = () => {
       draft.apiKey = document.getElementById('key').value.replace(/\s+/g, ''); // 貼り付けで入った空白や改行を取る
+      draft.staff = document.getElementById('staff').value.trim();
+      draft.doctor = document.getElementById('doctor').value.trim();
       draft.rate = +document.getElementById('rate').value;
       if (jaVoices.length) draft.voice = document.getElementById('voice').value;
     };
@@ -1278,7 +1292,7 @@ async function warmVoices() {
   if (warming || !useAiVoice()) return;
   warming = true;
   try {
-    for (const p of PHRASES) await aiVoiceData(p);
+    for (const p of PHRASES) await aiVoiceData(people(p));
   } catch (e) {
     console.warn(e);
   }
