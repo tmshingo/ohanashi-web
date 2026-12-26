@@ -47,7 +47,7 @@ const people = (s) => s.replace(/職員さん/g, staffName()).replace(/お医者
 // ---------------------------------------------------------------------------
 // ことば（本体と同じ）
 
-const HOW_TO = 'こんにちは。お話しは 青、ニュースは だいだい色、脳トレは 緑、豆知識は むらさきの ボタンを 押してくださいね。';
+const HOW_TO = 'こんにちは。お話しは 青、ニュースは だいだい色、脳トレは 緑、健康は むらさきの ボタンを 押してくださいね。';
 const VOICE_TEST = 'この くらいの 大きさで、聞こえますか？';
 
 // おはなし
@@ -1167,7 +1167,7 @@ async function runSettings() {
 }
 
 // ---------------------------------------------------------------------------
-// ホーム: 上に今日の日づけと時刻、まん中にスタックチャンの顔、下に大きな「おはなし」「ニュース」「脳トレ」「豆知識」ボタン。
+// ホーム: 上に今日の日づけと時刻、まん中にスタックチャンの顔、下に大きな「おはなし」「ニュース」「脳トレ」「健康」（健康豆知識）ボタン。
 // 顔をさわると、使い方を話す
 
 const dateText = (d) => `${d.getMonth() + 1}月${d.getDate()}日(${WDAY[d.getDay()]})`;
@@ -1180,7 +1180,7 @@ function homeHtml() {
     `<span id="date">${dateText(d)}</span><span id="clock">${clockText(d)}</span></div>` +
     `<div class="facebox" data-b="face"><svg class="face live" id="homeface" data-expr="neutral" viewBox="50 28 220 136">${faceInner('neutral')}</svg></div>` +
     '<div class="home-btns"><button data-b="talk" style="background:var(--blue)">おはなし</button><button data-b="news" style="background:var(--orange)">ニュース</button>' +
-    '<button data-b="brain" style="background:var(--green)">脳トレ</button><button data-b="tips" style="background:var(--purple)">豆知識</button></div>'
+    '<button data-b="brain" style="background:var(--green)">脳トレ</button><button data-b="tips" style="background:var(--purple)">健康</button></div>'
   );
 }
 function gearSvg(progress) {
