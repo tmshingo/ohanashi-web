@@ -1190,29 +1190,35 @@ function gearSvg(progress) {
     s += `<circle cx="${24 + Math.cos(a) * 11}" cy="${24 + Math.sin(a) * 11}" r="4" fill="#777"/>`;
   }
   s += '<circle cx="24" cy="24" r="10" fill="#777"/><circle cx="24" cy="24" r="4" fill="#000"/>';
-  if (progress > 0) {
-    const c = 2 * Math.PI * 20;
-    s += `<circle cx="24" cy="24" r="20" fill="none" stroke="#ffe600" stroke-width="4" stroke-dasharray="${c * progress} ${c}" transform="rotate(-90 24 24)"/>`;
-  }
+  // 長押しの進み具合を出す黄色い輪（長さは gearRing で変える）
+  s += `<circle class="ring" cx="24" cy="24" r="20" fill="none" stroke="#ffe600" stroke-width="4" stroke-dasharray="${gearDash(progress)}" transform="rotate(-90 24 24)"/>`;
   return s;
 }
+const gearDash = (progress) => `${2 * Math.PI * 20 * progress} ${2 * Math.PI * 20}`;
 
 // 歯車を3秒長押しすると設定（たまたま開かないように）
 function watchGear() {
   const g = document.getElementById('gear');
   if (!g) return;
+  // 絵は描き直さず、輪の長さだけ変える（描き直すと、指を離した知らせが消えた絵にとどいて、
+  // 歯車にとどかず、離しても止まらなかった）
+  const ring = g.querySelector('.ring');
   let t0 = 0, timer = null;
   const stop = () => {
     clearInterval(timer);
     timer = null;
-    g.innerHTML = gearSvg(0);
+    ring.setAttribute('stroke-dasharray', gearDash(0));
   };
   g.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    try {
+      g.setPointerCapture(e.pointerId); // 指を離した知らせが、かならず歯車にとどくように
+    } catch {}
+    clearInterval(timer);
     t0 = Date.now();
     timer = setInterval(() => {
       const p = Math.min(1, (Date.now() - t0) / 3000);
-      g.innerHTML = gearSvg(p);
+      ring.setAttribute('stroke-dasharray', gearDash(p));
       if (p >= 1) {
         stop();
         if (tapResolver) {
