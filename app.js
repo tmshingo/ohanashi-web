@@ -206,7 +206,7 @@ function cancelTap() {
 let ac = null;
 function audioCtx() {
   if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
-  if (ac.state === 'suspended') ac.resume();
+  if (ac.state !== 'running') ac.resume(); // iPhone では、マイクを使ったあとなどに止まる（interrupted）ことがある
   return ac;
 }
 function tone(freq, start, dur, type = 'sine', vol = 0.25) {
@@ -563,15 +563,23 @@ const talkHtml = (expr, note) =>
 
 // マイクで録音する。話しおわって静かになるか、「話しおわった」を押すと止める。
 // 声が無いまま startWaitMs たったら止める。{ blob, voiced }、マイクが使えなければ null
-async function record({ maxMs = 20000, startWaitMs = 8000, endQuietMs = 1500 } = {}) {
+// iPhone は、マイクを使うと電話のような音の出し方になり、そのあと声が急に小さくなることがあった。
+// そのため、エコー除去などの声の処理は使わず（録音中は何も鳴らさないので要らない）、音の出し方は iOS に任せる。
+// 録音のあとは、音の出し方を「再生」にもどす
+const setAudioSession = (type) => {
   try {
-    if (navigator.audioSession) navigator.audioSession.type = 'play-and-record';
+    if (navigator.audioSession) navigator.audioSession.type = type;
   } catch {}
+};
+
+async function record({ maxMs = 20000, startWaitMs = 8000, endQuietMs = 1500 } = {}) {
+  setAudioSession('auto');
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
   } catch (e) {
     console.warn(e);
+    setAudioSession('playback');
     return null;
   }
   const c = audioCtx();
@@ -607,11 +615,11 @@ async function record({ maxMs = 20000, startWaitMs = 8000, endQuietMs = 1500 } =
     const now = Date.now();
     // はじめの少しのあいだに、まわりの音の大きさを はかる
     if (now - t0 < 400) floor = Math.max(floor, rms);
-    else if (rms > Math.max(0.02, floor * 2.5)) {
+    else if (rms > Math.max(0.01, floor * 2.5)) {
       voiced = true;
       lastLoud = now;
     }
-    lv.style.width = Math.min(100, rms * 600) + '%';
+    lv.style.width = Math.min(100, rms * 1000) + '%';
     if ((voiced && now - lastLoud > endQuietMs) || (!voiced && now - t0 > startWaitMs) || now - t0 > maxMs) break;
   }
   cancelTap();
@@ -620,9 +628,8 @@ async function record({ maxMs = 20000, startWaitMs = 8000, endQuietMs = 1500 } =
   await stopped;
   stream.getTracks().forEach((t) => t.stop());
   src.disconnect();
-  try {
-    if (navigator.audioSession) navigator.audioSession.type = 'playback';
-  } catch {}
+  setAudioSession('playback');
+  audioCtx(); // 止まっていたら動かし直す
   // 押して止めたときは、声が小さくても送ってみる
   return { blob: new Blob(chunks, { type: mr.mimeType || type }), voiced: voiced || (byTap && Date.now() - t0 > 1500) };
 }
