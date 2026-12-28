@@ -375,6 +375,25 @@ async function say(text) {
   return deviceSay(text, seq);
 }
 
+// AI の声の出口。iPhone はマイクを使うと声を小さくしてしまい、マイクを閉じても もどらない。
+// そのため、マイクを使ったあとは声を大きくして出す（割れないよう、コンプレッサーで大きさをそろえる）
+let outGain = null;
+function voiceOut() {
+  const c = audioCtx();
+  if (!outGain) {
+    outGain = c.createGain();
+    const comp = c.createDynamicsCompressor();
+    comp.threshold.value = -10;
+    comp.knee.value = 6;
+    comp.ratio.value = 20;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.25;
+    outGain.connect(comp).connect(c.destination);
+  }
+  return outGain;
+}
+const MIC_BOOST = 3; // マイクを使ったあとの声の大きさ（倍）
+
 function playBuffer(buf, seq) {
   return new Promise((res) => {
     const c = audioCtx();
@@ -382,7 +401,7 @@ function playBuffer(buf, seq) {
     src.buffer = buf;
     const an = c.createAnalyser();
     an.fftSize = 512;
-    src.connect(an).connect(c.destination);
+    src.connect(an).connect(voiceOut());
     const wave = new Float32Array(an.fftSize);
     // 声の大きさで口を開く
     talking(true, () => {
@@ -561,27 +580,41 @@ const talkHtml = (expr, note) =>
     ? `<div class="cap">${esc(note)}</div>`
     : '<div class="talk-btns"><button data-b="talk" style="background:var(--green)">はなす</button><button data-b="quit" style="background:var(--gray)">おわる</button></div>');
 
-// マイクで録音する。話しおわって静かになるか、「話しおわった」を押すと止める。
-// 声が無いまま startWaitMs たったら止める。{ blob, voiced }、マイクが使えなければ null
-// iPhone は、マイクを使うと電話のような音の出し方になり、そのあと声が急に小さくなることがあった。
-// そのため、エコー除去などの声の処理は使わず（録音中は何も鳴らさないので要らない）、音の出し方は iOS に任せる。
-// 録音のあとは、音の出し方を「再生」にもどす
+// マイク。お話しのあいだは開いたままにする（閉じると、話すたびに Safari が許可を聞いてくるため）。
+// エコー除去などの声の処理は使わない（録音中は何も鳴らさないので要らない）。音の出し方は iOS に任せる
 const setAudioSession = (type) => {
   try {
     if (navigator.audioSession) navigator.audioSession.type = type;
   } catch {}
 };
-
-async function record({ maxMs = 20000, startWaitMs = 8000, endQuietMs = 1500 } = {}) {
+let micStream = null;
+async function openMic() {
+  if (micStream && micStream.getAudioTracks().some((t) => t.readyState === 'live')) return micStream;
   setAudioSession('auto');
-  let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
   } catch (e) {
     console.warn(e);
+    micStream = null;
     setAudioSession('playback');
     return null;
   }
+  voiceOut().gain.value = MIC_BOOST;
+  return micStream;
+}
+function closeMic() {
+  if (!micStream) return;
+  micStream.getTracks().forEach((t) => t.stop());
+  micStream = null;
+  setAudioSession('playback');
+  audioCtx(); // 止まっていたら動かし直す
+}
+
+// マイクで録音する。話しおわって静かになるか、「話しおわった」を押すと止める。
+// 声が無いまま startWaitMs たったら止める。{ blob, voiced }、マイクが使えなければ null
+async function record({ maxMs = 20000, startWaitMs = 8000, endQuietMs = 1500 } = {}) {
+  const stream = await openMic();
+  if (!stream) return null;
   const c = audioCtx();
   const src = c.createMediaStreamSource(stream);
   const an = c.createAnalyser();
@@ -626,9 +659,7 @@ async function record({ maxMs = 20000, startWaitMs = 8000, endQuietMs = 1500 } =
   await tapped;
   mr.stop();
   await stopped;
-  stream.getTracks().forEach((t) => t.stop());
   src.disconnect();
-  setAudioSession('playback');
   audioCtx(); // 止まっていたら動かし直す
   // 押して止めたときは、声が小さくても送ってみる
   return { blob: new Blob(chunks, { type: mr.mimeType || type }), voiced: voiced || (byTap && Date.now() - t0 > 1500) };
@@ -638,6 +669,14 @@ const failText = (e) => (e && e.status === 401 ? BAD_KEY : navigator.onLine === 
 
 // context はさいしょに AI に伝えておくこと（読んだニュースなど）
 async function runTalk(context = '') {
+  try {
+    await talkLoop(context);
+  } finally {
+    closeMic();
+  }
+}
+
+async function talkLoop(context) {
   if (!hasKey()) return sayFace(NO_KEY, 'sad');
   if (navigator.onLine === false) return sayFace(OFFLINE, 'sad');
   const history = [{ role: 'system', content: systemPrompt() + (context ? '\n' + context : '') }];
